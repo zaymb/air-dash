@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air Monitor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,500;0,9..40,700;1,9..40,300&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface2: #f0f0f3;
+    --border: #e2e2e8;
+    --text: #1a1a2e;
+    --text-dim: #8e8ea0;
+    --pm1: #2db5ad;
+    --pm25: #e85d5d;
+    --pm10: #d4a820;
+    --voc: #8b6ce0;
+    --nox: #e06810;
+    --co2: #2196f3;
+  }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    opacity: 0.015;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  header { margin-bottom: 48px; }
+
+  header h1 {
+    font-size: 1.1rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+
+  .status-row { display: flex; align-items: center; gap: 12px; }
+
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ef4444; transition: background 0.3s;
+  }
+  .status-dot.live {
+    background: #22c55e;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.4);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+  .status-text {
+    font-size: 0.85rem; color: var(--text-dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Cards */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px; margin-bottom: 48px;
+  }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px;
+    position: relative; overflow: hidden; transition: border-color 0.3s;
+  }
+  .card:hover { border-color: #c8c8d4; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+
+  .card-label {
+    font-size: 0.65rem; font-weight: 500; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--text-dim);
+    margin-bottom: 8px; display: flex; align-items: center; gap: 6px;
+  }
+
+  .card-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    transition: background 0.5s;
+  }
+
+  .card-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.35rem; font-weight: 600; line-height: 1; margin-bottom: 3px;
+  }
+
+  .card-unit { font-size: 0.65rem; color: var(--text-dim); }
+
+  .card::after {
+    content: ''; position: absolute; bottom: 0; left: 0; right: 0;
+    height: 2px; opacity: 0.6;
+  }
+  .card-pm1::after { background: var(--pm1); }
+  .card-pm25::after { background: var(--pm25); }
+  .card-pm10::after { background: var(--pm10); }
+  .card-voc::after { background: var(--voc); }
+  .card-nox::after { background: var(--nox); }
+  .card-co2::after { background: var(--co2); }
+
+  /* Interval toggle */
+  .interval-bar {
+    display: flex; gap: 4px; margin-bottom: 32px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 4px; width: fit-content;
+  }
+
+  .interval-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem; font-weight: 600; padding: 6px 16px;
+    border: none; border-radius: 7px; background: transparent;
+    color: var(--text-dim); cursor: pointer; transition: all 0.2s;
+  }
+  .interval-btn:hover { color: var(--text); background: var(--surface2); }
+  .interval-btn.active { background: var(--text); color: var(--surface); }
+
+  /* Charts */
+  .chart-section { margin-bottom: 40px; }
+
+  .chart-header {
+    display: flex; justify-content: space-between;
+    align-items: center; margin-bottom: 16px;
+  }
+
+  .chart-title {
+    font-size: 0.9rem; font-weight: 500; color: var(--text);
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  .chart-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #d4d4d8; transition: background 0.5s, box-shadow 0.5s;
+  }
+
+  .chart-legend { display: flex; gap: 16px; }
+
+  .legend-item {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 0.75rem; color: var(--text-dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .legend-color { width: 12px; height: 3px; border-radius: 2px; }
+
+  .chart-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px 24px 24px 32px;
+    position: relative; overflow: visible;
+  }
+
+  .chart-note {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+    color: var(--text-dim); background: rgba(255,255,255,0.85);
+    padding: 8px 16px; border-radius: 8px; border: 1px dashed var(--border);
+    pointer-events: none; z-index: 10; display: none; white-space: nowrap;
+  }
+
+  canvas { width: 100% !important; height: 260px !important; }
+
+  /* Event annotation popup */
+  .event-popup {
+    position: fixed; z-index: 1000;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+    display: none; width: 260px;
+  }
+
+  .event-popup-header {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+
+  .event-popup-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem; color: var(--text);
+    margin-bottom: 10px;
+  }
+
+  .event-popup textarea {
+    width: 100%; height: 60px; resize: vertical;
+    font-family: 'DM Sans', sans-serif; font-size: 0.8rem;
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; outline: none; background: var(--surface2);
+    color: var(--text);
+  }
+  .event-popup textarea:focus { border-color: var(--co2); }
+
+  .event-popup-actions {
+    display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;
+  }
+
+  .event-popup-actions button {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; padding: 5px 12px;
+    border-radius: 6px; border: 1px solid var(--border);
+    cursor: pointer; transition: all 0.15s;
+  }
+
+  .btn-cancel { background: var(--surface); color: var(--text-dim); }
+  .btn-cancel:hover { background: var(--surface2); }
+  .btn-save { background: var(--text); color: var(--surface); border-color: var(--text); }
+  .btn-save:hover { opacity: 0.85; }
+
+  .footer {
+    display: flex; justify-content: center; align-items: center; gap: 16px;
+    padding: 24px; font-size: 0.75rem;
+    color: var(--text-dim); font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Clear data dropdown */
+  .clear-wrap { position: relative; }
+
+  .clear-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; padding: 4px 10px;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--surface); color: var(--text-dim);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .clear-btn:hover { color: var(--text); border-color: #c8c8d4; }
+
+  .clear-menu {
+    display: none; position: absolute; bottom: 100%; left: 50%;
+    transform: translateX(-50%); margin-bottom: 6px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px; min-width: 170px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+  }
+  .clear-menu.open { display: block; }
+
+  .clear-option {
+    display: block; width: 100%; text-align: left;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.7rem;
+    padding: 7px 12px; border: none; border-radius: 6px;
+    background: transparent; color: var(--text); cursor: pointer;
+  }
+  .clear-option:hover { background: var(--surface2); }
+  .clear-option.danger { color: #ef4444; }
+  .clear-option.danger:hover { background: #fef2f2; }
+
+  /* Index bar (hover tooltip) */
+  .index-bar {
+    position: fixed; z-index: 500; display: none;
+    pointer-events: none;
+  }
+
+  .index-bar-row { display: flex; align-items: center; gap: 8px; }
+
+  .index-bar-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.55rem; color: var(--text-dim); white-space: nowrap;
+  }
+
+  .index-bar-track {
+    width: 120px; height: 5px; border-radius: 3px;
+    background: linear-gradient(to right, hsl(120,75%,50%), hsl(60,75%,50%), hsl(0,75%,50%));
+    position: relative;
+  }
+
+  .index-bar-pip {
+    position: absolute; top: 50%; transform: translate(-50%, -50%);
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #fff; border: 2.5px solid;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+    transition: left 0.3s ease;
+  }
+
+  .index-bar-pip-val {
+    position: absolute; bottom: calc(100% + 4px); left: 50%;
+    transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem; font-weight: 600; color: var(--text);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 768px) {
+    .cards { grid-template-columns: repeat(3, 1fr); }
+    .container { padding: 24px 16px; }
+  }
+  @media (max-width: 480px) {
+    .cards { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>Air Monitor</h1>
+    <div class="status-row">
+      <div class="status-dot" id="statusDot"></div>
+      <span class="status-text" id="statusText">connecting...</span>
+    </div>
+  </header>
+
+  <div class="cards">
+    <div class="card card-co2" data-sensor="co2">
+      <div class="card-label"><div class="card-dot" id="dot-co2"></div>CO&#8322;</div>
+      <div class="card-value" id="val-co2">&mdash;</div>
+      <div class="card-unit">ppm</div>
+    </div>
+    <div class="card card-pm1" data-sensor="pm1">
+      <div class="card-label"><div class="card-dot" id="dot-pm1"></div>PM 1.0</div>
+      <div class="card-value" id="val-pm1">&mdash;</div>
+      <div class="card-unit">&micro;g/m&sup3;</div>
+    </div>
+    <div class="card card-pm25" data-sensor="pm25">
+      <div class="card-label"><div class="card-dot" id="dot-pm25"></div>PM 2.5</div>
+      <div class="card-value" id="val-pm25">&mdash;</div>
+      <div class="card-unit">&micro;g/m&sup3;</div>
+    </div>
+    <div class="card card-pm10" data-sensor="pm10">
+      <div class="card-label"><div class="card-dot" id="dot-pm10"></div>PM 10</div>
+      <div class="card-value" id="val-pm10">&mdash;</div>
+      <div class="card-unit">&micro;g/m&sup3;</div>
+    </div>
+    <div class="card card-voc" data-sensor="voc">
+      <div class="card-label"><div class="card-dot" id="dot-voc"></div>VOC</div>
+      <div class="card-value" id="val-voc">&mdash;</div>
+      <div class="card-unit">index</div>
+    </div>
+    <div class="card card-nox" data-sensor="nox">
+      <div class="card-label"><div class="card-dot" id="dot-nox"></div>NOx</div>
+      <div class="card-value" id="val-nox">&mdash;</div>
+      <div class="card-unit">index</div>
+    </div>
+  </div>
+
+  <div class="interval-bar">
+    <button class="interval-btn active" data-interval="5m">5m</button>
+    <button class="interval-btn" data-interval="1h">1H</button>
+    <button class="interval-btn" data-interval="1d">1D</button>
+    <button class="interval-btn" data-interval="1w">1W</button>
+  </div>
+
+  <div class="chart-section">
+    <div class="chart-header">
+      <span class="chart-title" data-sensor="co2"><div class="chart-dot" id="cdot-co2"></div>CO&#8322;</span>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-color" style="background:var(--co2)"></div>CO&#8322; ppm</div>
+      </div>
+    </div>
+    <div class="chart-box">
+      <canvas id="co2Chart"></canvas>
+    </div>
+  </div>
+
+  <div class="chart-section">
+    <div class="chart-header">
+      <span class="chart-title" data-sensor="voc"><div class="chart-dot" id="cdot-voc"></div>VOC Index</span>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-color" style="background:var(--voc)"></div>VOC</div>
+      </div>
+    </div>
+    <div class="chart-box">
+      <canvas id="vocChart"></canvas>
+    </div>
+  </div>
+
+  <div class="chart-section">
+    <div class="chart-header">
+      <span class="chart-title" data-sensor="nox"><div class="chart-dot" id="cdot-nox"></div>NOx Index</span>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-color" style="background:var(--nox)"></div>NOx</div>
+      </div>
+    </div>
+    <div class="chart-box">
+      <div class="chart-note" id="noxNote">NOx sensor is learning baseline...</div>
+      <canvas id="noxChart"></canvas>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span id="footer">waiting for data...</span>
+    <div class="clear-wrap">
+      <button class="clear-btn" id="clearBtn">Clear data</button>
+      <div class="clear-menu" id="clearMenu">
+        <button class="clear-option" data-keep="1h">Keep last 1 hour</button>
+        <button class="clear-option" data-keep="1d">Keep last 24 hours</button>
+        <button class="clear-option" data-keep="1w">Keep last 7 days</button>
+        <button class="clear-option danger" data-keep="none">Delete everything</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Event annotation popup -->
+<div class="event-popup" id="eventPopup">
+  <div class="event-popup-header" id="popupHeader"></div>
+  <div class="event-popup-meta" id="popupMeta"></div>
+  <textarea id="popupNote" placeholder="Add a note..."></textarea>
+  <div class="event-popup-actions">
+    <button class="btn-cancel" id="popupCancel">Cancel</button>
+    <button class="btn-save" id="popupSave">Save</button>
+  </div>
+</div>
+
+<!-- Index bar (hover indicator) -->
+<div class="index-bar" id="indexBar">
+  <div class="index-bar-row">
+    <span class="index-bar-label" id="barMin"></span>
+    <div class="index-bar-track">
+      <div class="index-bar-pip" id="barPip">
+        <span class="index-bar-pip-val" id="barVal"></span>
+      </div>
+    </div>
+    <span class="index-bar-label" id="barMax"></span>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const POLL_INTERVAL = 2000;
+const MAX_POINTS = 200;
+let currentInterval = '5m';
+let allEvents = [];
+const currentValues = {};
+
+const colors = {
+  pm1:  { line: '#2db5ad', fill: 'rgba(45,181,173,0.08)' },
+  pm25: { line: '#e85d5d', fill: 'rgba(232,93,93,0.08)' },
+  pm10: { line: '#d4a820', fill: 'rgba(212,168,32,0.08)' },
+  voc:  { line: '#8b6ce0', fill: 'rgba(139,108,224,0.08)' },
+  nox:  { line: '#e06810', fill: 'rgba(224,104,16,0.08)' },
+  co2:  { line: '#2196f3', fill: 'rgba(33,150,243,0.08)' },
+};
+
+const THRESHOLDS = {
+  co2:  { min: 400, max: 1500 },
+  pm1:  { min: 0,   max: 50 },
+  pm25: { min: 0,   max: 75 },
+  pm10: { min: 0,   max: 150 },
+  voc:  { min: 0,   max: 300 },
+  nox:  { min: 0,   max: 150 },
+};
+
+const SENSOR_LABELS = {
+  co2: 'CO\u2082', pm1: 'PM1.0', pm25: 'PM2.5', pm10: 'PM10', voc: 'VOC', nox: 'NOx'
+};
+
+function healthColor(value, key) {
+  if (value === null || value === undefined) return '#d4d4d8';
+  const t = THRESHOLDS[key];
+  const ratio = Math.min(Math.max((value - t.min) / (t.max - t.min), 0), 1);
+  const hue = 120 * (1 - ratio);
+  return `hsl(${hue}, 75%, 50%)`;
+}
+
+function updateDot(id, value, key) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const c = healthColor(value, key);
+  el.style.background = c;
+  el.style.boxShadow = `0 0 6px ${c}44`;
+}
+
+const commonOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  layout: { padding: { left: 10 } },
+  animation: { duration: 300 },
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#ffffff',
+      borderColor: '#e2e2e8',
+      borderWidth: 1,
+      titleColor: '#1a1a2e',
+      bodyColor: '#1a1a2e',
+      titleFont: { family: 'JetBrains Mono', size: 11 },
+      bodyFont: { family: 'JetBrains Mono', size: 11 },
+      padding: 12,
+      cornerRadius: 8,
+      callbacks: {}
+    }
+  },
+  scales: {
+    x: {
+      ticks: {
+        color: '#8e8ea0',
+        font: { family: 'JetBrains Mono', size: 10 },
+        maxTicksLimit: 8, maxRotation: 0,
+      },
+      grid: { color: 'rgba(0,0,0,0.04)' },
+      border: { color: 'transparent' },
+    },
+    y: {
+      beginAtZero: true,
+      ticks: {
+        color: '#8e8ea0',
+        font: { family: 'JetBrains Mono', size: 10 },
+        maxTicksLimit: 6,
+      },
+      grid: { color: 'rgba(0,0,0,0.04)' },
+      border: { color: 'transparent' },
+    }
+  }
+};
+
+function makeDataset(label, color) {
+  return {
+    label, data: [],
+    borderColor: color.line,
+    backgroundColor: color.fill,
+    borderWidth: 1.5,
+    pointRadius: 0,
+    pointHitRadius: 10,
+    tension: 0.3,
+    fill: true,
+  };
+}
+
+function makeMarkerDataset() {
+  return {
+    label: 'Events',
+    data: [],
+    showLine: false,
+    pointRadius: [],
+    pointBackgroundColor: [],
+    pointBorderColor: [],
+    pointBorderWidth: 2,
+    pointStyle: 'triangle',
+    pointHitRadius: 15,
+    order: 0,
+  };
+}
+
+function makeAutoYOptions() {
+  const opts = JSON.parse(JSON.stringify(commonOptions));
+  opts.scales.y.beginAtZero = false;
+  opts.scales.y.grace = '15%';
+  return opts;
+}
+
+// Tooltip that shows event notes
+function makeTooltipCallbacks(sensorKey) {
+  return {
+    filter(tooltipItem) {
+      return tooltipItem.dataset.label !== 'Events';
+    },
+    afterBody(items) {
+      if (!items.length) return '';
+      const idx = items[0].dataIndex;
+      const chart = items[0].chart;
+      const evts = chart._eventData;
+      if (!evts || !evts[idx]) return '';
+      const ev = evts[idx];
+      let lines = ['\u25B2 +' + ev.delta + ' (' + (SENSOR_LABELS[ev.sensor] || ev.sensor) + ')'];
+      if (ev.note) lines.push('\u270E ' + ev.note);
+      return lines;
+    }
+  };
+}
+
+function makeChartOptions(sensorKey, autoY) {
+  const base = autoY ? makeAutoYOptions() : JSON.parse(JSON.stringify(commonOptions));
+  base.plugins.tooltip.callbacks = makeTooltipCallbacks(sensorKey);
+  base.onClick = (evt, elements, chart) => handleChartClick(evt, chart);
+  return base;
+}
+
+const co2Chart = new Chart(document.getElementById('co2Chart'), {
+  type: 'line',
+  data: { labels: [], datasets: [makeDataset('CO\u2082', colors.co2), makeMarkerDataset()] },
+  options: makeChartOptions('co2', true)
+});
+
+const vocChart = new Chart(document.getElementById('vocChart'), {
+  type: 'line',
+  data: { labels: [], datasets: [makeDataset('VOC', colors.voc), makeMarkerDataset()] },
+  options: makeChartOptions('voc', false)
+});
+
+const noxChart = new Chart(document.getElementById('noxChart'), {
+  type: 'line',
+  data: { labels: [], datasets: [makeDataset('NOx', colors.nox), makeMarkerDataset()] },
+  options: makeChartOptions('nox', false)
+});
+
+function formatLabel(timestamp, interval) {
+  const dt = new Date(timestamp);
+  switch (interval) {
+    case '5m': return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    case '1h': return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    case '1d': return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    case '1w': return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    default:   return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+}
+
+function isNoxLearning(data) {
+  const noxVals = data.map(d => d.nox).filter(v => v !== null && v !== undefined);
+  if (noxVals.length === 0) return true;
+  return noxVals.every(v => v <= 1);
+}
+
+// Build event lookup: for each data point index, find matching events
+function buildEventMap(dataPoints, sensorKeys) {
+  const map = {};
+  for (let i = 0; i < dataPoints.length; i++) {
+    const ts = dataPoints[i].timestamp;
+    for (const ev of allEvents) {
+      if (!sensorKeys.includes(ev.sensor)) continue;
+      // Match by closest timestamp (within 30 seconds)
+      const diff = Math.abs(new Date(ts) - new Date(ev.timestamp));
+      if (diff < 30000) {
+        map[i] = ev;
+        break;
+      }
+    }
+  }
+  return map;
+}
+
+// Apply event markers using the dedicated marker dataset (datasets[1])
+function applyEventMarkers(chart, dataPoints, sensorKeys) {
+  const eventMap = buildEventMap(dataPoints, sensorKeys);
+  chart._eventData = eventMap;
+
+  const markerDs = chart.data.datasets[1];
+  const eventColor = '#ef4444';
+  const noteColor = '#f97316';
+
+  markerDs.data = dataPoints.map((d, i) => {
+    if (!eventMap[i]) return null;
+    for (const key of sensorKeys) {
+      if (d[key] !== null && d[key] !== undefined) return d[key];
+    }
+    return null;
+  });
+  markerDs.pointRadius = dataPoints.map((_, i) => eventMap[i] ? 7 : 0);
+  markerDs.pointBackgroundColor = dataPoints.map((_, i) => {
+    if (!eventMap[i]) return 'transparent';
+    return eventMap[i].note ? noteColor : eventColor;
+  });
+  markerDs.pointBorderColor = dataPoints.map((_, i) => {
+    if (!eventMap[i]) return 'transparent';
+    return eventMap[i].note ? noteColor : eventColor;
+  });
+}
+
+// Click handler: find nearest event marker and show popup
+function handleChartClick(evt, chart) {
+  // First try to find a marker dataset point directly
+  const allPoints = chart.getElementsAtEventForMode(evt, 'nearest', { intersect: false }, false);
+  if (!allPoints.length) return;
+
+  // Find the data index, check if it has an event
+  const idx = allPoints[0].index;
+  const eventMap = chart._eventData || {};
+  if (!eventMap[idx]) return;
+
+  const ev = eventMap[idx];
+  const rect = chart.canvas.getBoundingClientRect();
+  const pos = allPoints[0].element;
+
+  showPopup(ev, rect.left + pos.x, rect.top + pos.y);
+}
+
+// Popup management
+const popup = document.getElementById('eventPopup');
+const popupHeader = document.getElementById('popupHeader');
+const popupMeta = document.getElementById('popupMeta');
+const popupNote = document.getElementById('popupNote');
+let activeEvent = null;
+
+function showPopup(ev, x, y) {
+  activeEvent = ev;
+  const dt = new Date(ev.timestamp);
+  popupHeader.textContent = dt.toLocaleString();
+  popupMeta.textContent = (SENSOR_LABELS[ev.sensor] || ev.sensor) + ' \u25B2+' + ev.delta;
+  popupNote.value = ev.note || '';
+
+  // Position popup near the click, keep on screen
+  const pw = 260;
+  const px = Math.min(x + 12, window.innerWidth - pw - 16);
+  const py = Math.max(y - 80, 8);
+  popup.style.left = px + 'px';
+  popup.style.top = py + 'px';
+  popup.style.display = 'block';
+  popupNote.focus();
+}
+
+function hidePopup() {
+  popup.style.display = 'none';
+  activeEvent = null;
+}
+
+document.getElementById('popupCancel').addEventListener('click', hidePopup);
+
+document.getElementById('popupSave').addEventListener('click', async () => {
+  if (!activeEvent) return;
+  const note = popupNote.value.trim();
+  await fetch('/api/events/note', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timestamp: activeEvent.timestamp, note }),
+  });
+  activeEvent.note = note || null;
+  hidePopup();
+  fetchData(); // refresh markers
+});
+
+// Close popup on outside click
+document.addEventListener('click', (e) => {
+  if (popup.style.display === 'block' && !popup.contains(e.target)) {
+    // Don't close if clicking on a canvas (chart click handler runs first)
+    if (e.target.tagName === 'CANVAS') return;
+    hidePopup();
+  }
+});
+
+// ESC to close
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hidePopup();
+});
+
+async function fetchEvents() {
+  try {
+    const res = await fetch('/api/events');
+    if (res.ok) allEvents = await res.json();
+  } catch (e) { /* ignore */ }
+}
+
+async function fetchData() {
+  try {
+    const [dataRes] = await Promise.all([
+      fetch(`/api/data?interval=${currentInterval}`),
+      fetchEvents(),
+    ]);
+    if (!dataRes.ok) return;
+    const data = await dataRes.json();
+    if (!data.length) return;
+
+    const dot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    dot.classList.add('live');
+
+    const last = data[data.length - 1];
+    const t = new Date(last.timestamp);
+    statusText.textContent = `live \u00b7 ${t.toLocaleTimeString()}`;
+
+    const fmt = (v) => v !== null && v !== undefined ? Number(v).toFixed(0) : '\u2014';
+    document.getElementById('val-co2').textContent = fmt(last.co2);
+    document.getElementById('val-pm1').textContent = fmt(last.pm1);
+    document.getElementById('val-pm25').textContent = fmt(last.pm25);
+    document.getElementById('val-pm10').textContent = fmt(last.pm10);
+    document.getElementById('val-voc').textContent = fmt(last.voc);
+    document.getElementById('val-nox').textContent = fmt(last.nox);
+
+    for (const k of ['co2','pm1','pm25','pm10','voc','nox']) currentValues[k] = last[k];
+
+    updateDot('dot-co2', last.co2, 'co2');
+    updateDot('dot-pm1', last.pm1, 'pm1');
+    updateDot('dot-pm25', last.pm25, 'pm25');
+    updateDot('dot-pm10', last.pm10, 'pm10');
+    updateDot('dot-voc', last.voc, 'voc');
+    updateDot('dot-nox', last.nox, 'nox');
+    updateDot('cdot-co2', last.co2, 'co2');
+    updateDot('cdot-voc', last.voc, 'voc');
+    updateDot('cdot-nox', last.nox, 'nox');
+
+    const recent = data.slice(-MAX_POINTS);
+    const labels = recent.map(d => formatLabel(d.timestamp, currentInterval));
+
+    // CO2
+    co2Chart.data.labels = labels;
+    co2Chart.data.datasets[0].data = recent.map(d => d.co2);
+    applyEventMarkers(co2Chart, recent, ['co2']);
+    co2Chart.update('none');
+
+    // VOC
+    vocChart.data.labels = labels;
+    vocChart.data.datasets[0].data = recent.map(d => d.voc);
+    applyEventMarkers(vocChart, recent, ['voc']);
+    vocChart.update('none');
+
+    // NOx
+    noxChart.data.labels = labels;
+    noxChart.data.datasets[0].data = recent.map(d => d.nox);
+    applyEventMarkers(noxChart, recent, ['nox']);
+    noxChart.update('none');
+
+    const noxNote = document.getElementById('noxNote');
+    noxNote.style.display = isNoxLearning(recent) ? 'block' : 'none';
+
+    const intervalLabels = { '5m': '5 min', '1h': 'hourly', '1d': 'daily', '1w': 'weekly' };
+    const evCount = allEvents.length;
+    document.getElementById('footer').textContent =
+      `${data.length} points \u00b7 ${intervalLabels[currentInterval] || currentInterval} \u00b7 ${evCount} events \u00b7 csv: airdata.csv`;
+
+  } catch (e) {
+    document.getElementById('statusDot').classList.remove('live');
+    document.getElementById('statusText').textContent = 'disconnected';
+  }
+}
+
+document.querySelectorAll('.interval-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.interval-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentInterval = btn.dataset.interval;
+    fetchData();
+  });
+});
+
+// Clear data menu
+const clearBtn = document.getElementById('clearBtn');
+const clearMenu = document.getElementById('clearMenu');
+
+clearBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  clearMenu.classList.toggle('open');
+});
+
+document.addEventListener('click', () => clearMenu.classList.remove('open'));
+
+document.querySelectorAll('.clear-option').forEach(opt => {
+  opt.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const keep = opt.dataset.keep;
+    const labels = { '1h': 'last 1 hour', '1d': 'last 24 hours', '1w': 'last 7 days', 'none': 'nothing' };
+    const msg = keep === 'none'
+      ? 'Delete ALL data, events, and CSV? This cannot be undone.'
+      : `Delete data older than ${labels[keep]}?`;
+    if (!confirm(msg)) { clearMenu.classList.remove('open'); return; }
+
+    const res = await fetch('/api/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keep }),
+    });
+    const result = await res.json();
+    const total = result.removed_csv + result.removed_mem + result.removed_events;
+    clearMenu.classList.remove('open');
+    fetchData();
+  });
+});
+
+// --- Index bar (hover on cards / chart titles) ---
+const indexBar = document.getElementById('indexBar');
+const barMin = document.getElementById('barMin');
+const barMax = document.getElementById('barMax');
+const barPip = document.getElementById('barPip');
+const barVal = document.getElementById('barVal');
+
+function showIndexBar(triggerEl, sensorKey, placement) {
+  const t = THRESHOLDS[sensorKey];
+  const value = currentValues[sensorKey];
+  if (value === null || value === undefined) return;
+
+  barMin.textContent = t.min;
+  barMax.textContent = t.max;
+  barVal.textContent = Math.round(value);
+
+  const ratio = Math.min(Math.max((value - t.min) / (t.max - t.min), 0), 1);
+  barPip.style.left = (ratio * 100) + '%';
+  const color = healthColor(value, sensorKey);
+  barPip.style.borderColor = color;
+
+  // Show off-screen first to measure
+  indexBar.style.left = '-9999px';
+  indexBar.style.display = 'block';
+  const barRect = indexBar.getBoundingClientRect();
+  const rect = triggerEl.getBoundingClientRect();
+
+  let left, top;
+  if (placement === 'above') {
+    left = rect.left + rect.width / 2 - barRect.width / 2;
+    top = rect.top - barRect.height - 8;
+  } else {
+    left = rect.right + 10;
+    top = rect.top + rect.height / 2 - barRect.height / 2;
+  }
+
+  // Clamp to viewport
+  left = Math.max(8, Math.min(left, window.innerWidth - barRect.width - 8));
+  top = Math.max(8, top);
+
+  indexBar.style.left = left + 'px';
+  indexBar.style.top = top + 'px';
+}
+
+function hideIndexBar() {
+  indexBar.style.display = 'none';
+}
+
+document.querySelectorAll('.card[data-sensor]').forEach(card => {
+  card.addEventListener('mouseenter', () => showIndexBar(card, card.dataset.sensor, 'above'));
+  card.addEventListener('mouseleave', hideIndexBar);
+});
+
+document.querySelectorAll('.chart-title[data-sensor]').forEach(title => {
+  title.addEventListener('mouseenter', () => showIndexBar(title, title.dataset.sensor, 'right'));
+  title.addEventListener('mouseleave', hideIndexBar);
+});
+
+setInterval(fetchData, POLL_INTERVAL);
+fetchData();
+</script>
+
+</body>
+</html>
